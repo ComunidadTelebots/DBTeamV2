@@ -1,0 +1,13 @@
+# Exclude local configuration, credentials and generated Python files.
+**/.env
+**/.env.*
+!**/.env.example
+!**/.env.sample
+**/secrets
+**/*.session
+**/*.session-journal
+**/__pycache__
+**/*.py[cod]
+**/.venv
+**/.pytest_cache
+**/*.log
