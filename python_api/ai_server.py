@@ -130,6 +130,8 @@ def _collect_docker_info():
                             except Exception:
                                 mem_usage = None
                             out.append({'id': cid, 'name': name, 'cpu_percent': cpu, 'memory_rss': mem_usage})
+                        except (AttributeError, ValueError):
+                            continue
             except Exception:
                 out = []
         return out
@@ -1069,6 +1071,11 @@ def create_app(model_dir: str):
     # The monitor script created in tools/keep_services_*.ps1|sh writes logs to ../logs/service_monitor.log
 
     monitor_proc = {"p": None}
+    # Match the services defined in the Windows monitor script.
+    monitor_services = {
+        'StaticWeb': 'py -3 -m http.server 8000 --directory web',
+        'AIServer': 'py -3 python_api\\ai_server.py --host 127.0.0.1 --port 8081',
+    }
 
     def monitor_log_path():
         # logs directory relative to project root
@@ -1228,13 +1235,8 @@ def create_app(model_dir: str):
         repo_root = Path(app.root_path).parents[0]
         logdir = repo_root / 'logs'
         services = []
-        # mirror the services defined in the windows script
-        svc_defs = [
-            {'name': 'StaticWeb', 'cmd': 'py -3 -m http.server 8000 --directory web'},
-            {'name': 'AIServer', 'cmd': 'py -3 python_api\\ai_server.py --host 127.0.0.1 --port 8081'}
-        ]
-        for s in svc_defs:
-            pidfile = logdir / f'service_{s["name"]}.pid'
+        for service, command in monitor_services.items():
+            pidfile = logdir / f'service_{service}.pid'
             pid = None
             running = False
             cpu = None
@@ -1267,182 +1269,22 @@ def create_app(model_dir: str):
                 except Exception:
                     cpu = None; memory = None; uptime = None
 
-            services.append({'name': s['name'], 'cmd': s['cmd'], 'pid': pid, 'running': running, 'cpu_percent': cpu, 'memory_rss': memory, 'uptime_seconds': uptime})
+            services.append({'name': service, 'cmd': command, 'pid': pid, 'running': running, 'cpu_percent': cpu, 'memory_rss': memory, 'uptime_seconds': uptime})
         # attach docker and k8s info if available
         docker_info = _collect_docker_info()
         k8s_info = _collect_k8s_info()
         return jsonify({'services': services, 'docker': docker_info, 'k8s': k8s_info})
 
-        def _collect_docker_info():
-            # Try docker SDK first, fallback to CLI `docker stats`/`docker ps` parsing
-            try:
-                try:
-                    import docker as _docker
-                except Exception:
-                    _docker = None
-                out = []
-                if _docker is not None:
-                    try:
-                        cli = _docker.from_env()
-                        for c in cli.containers.list(all=True):
-                            try:
-                                info = {'id': c.id, 'name': c.name, 'image': getattr(c, 'image', None).tags[0] if getattr(c, 'image', None) and getattr(c, 'image', None).tags else None, 'status': c.status}
-                                # try to get stats via low-level API
-                                try:
-                                    stats = cli.api.stats(c.id, stream=False)
-                                    # cpu percent calc best-effort: use precalculated field if present
-                                    cpu = None
-                                    try:
-                                        cpu = float(stats.get('cpu_stats', {}).get('cpu_usage', {}).get('total_usage', 0))
-                                    except Exception:
-                                        cpu = None
-                                    info.update({'raw_stats': stats, 'cpu_percent': None, 'memory_rss': None})
-                                    try:
-                                        mem = stats.get('memory_stats', {}).get('usage')
-                                        info['memory_rss'] = int(mem) if mem is not None else None
-                                    except Exception:
-                                        pass
-                                except Exception:
-                                    pass
-                                out.append(info)
-                            except Exception:
-                                continue
-                    except Exception:
-                        out = []
-                else:
-                    # fallback to CLI
-                    try:
-                        p = subprocess.run(['docker', 'stats', '--no-stream', '--format', '{{json .}}'], capture_output=True, text=True, timeout=5)
-                        if p.returncode == 0 and p.stdout:
-                            for line in p.stdout.splitlines():
-                                try:
-                                    j = json.loads(line)
-                                    # j contains fields like Name, CPUPerc, MemUsage, MemPerc, Container
-                                    name = j.get('Name')
-                                    cid = j.get('Container')
-                                    cpu = None
-                                    try:
-                                        cpu = float(str(j.get('CPUPerc','')).strip().strip('%'))
-                                    except Exception:
-                                        cpu = None
-                                    mem_usage = None
-                                    try:
-                                        mu = j.get('MemUsage','')
-                                        # format: "12.34MiB / 1.952GiB"
-                                        used = mu.split('/')[0].strip()
-                                        # best-effort parse size
-                                        def parse_size(s):
-                                            s = s.strip()
-                                            if s.endswith('KiB'):
-                                                return float(s[:-3].strip())*1024
-                                            if s.endswith('MiB'):
-                                                return float(s[:-3].strip())*1024*1024
-                                            if s.endswith('GiB'):
-                                                return float(s[:-3].strip())*1024*1024*1024
-                                            if s.endswith('B'):
-                                                return float(s[:-1].strip())
-                                            return None
-                                        mem_usage = parse_size(used)
-                                    except Exception:
-                                        mem_usage = None
-                                    out.append({'id': cid, 'name': name, 'cpu_percent': cpu, 'memory_rss': mem_usage})
-                    except Exception:
-                        out = []
-                return out
-            except Exception as e:
-                return {'error': str(e)}
-
-
-        def _collect_k8s_info():
-            # Try kubernetes python client; fallback to `kubectl` CLI top/get
-            try:
-                try:
-                    from kubernetes import client as kclient, config as kconfig
-                except Exception:
-                    kclient = None
-                    kconfig = None
-                pods_out = []
-                metrics_map = {}
-                # try kubectl top pods for simple metrics
-                try:
-                    p = subprocess.run(['kubectl', 'top', 'pods', '--all-namespaces', '--no-headers'], capture_output=True, text=True, timeout=5)
-                    if p.returncode == 0 and p.stdout:
-                        for line in p.stdout.splitlines():
-                            parts = line.split()
-                            if len(parts) >= 3:
-                                ns = parts[0]; name = parts[1]; cpu = parts[2]; mem = parts[3] if len(parts) > 3 else None
-                                metrics_map[f"{ns}/{name}"] = {'cpu': cpu, 'mem': mem}
-                except Exception:
-                    pass
-
-                if kclient is not None and kconfig is not None:
-                    try:
-                        try:
-                            kconfig.load_kube_config()
-                        except Exception:
-                            try:
-                                kconfig.load_incluster_config()
-                            except Exception:
-                                pass
-                        v1 = kclient.CoreV1Api()
-                        pods = v1.list_pod_for_all_namespaces(watch=False)
-                        for p in pods.items:
-                            try:
-                                name = p.metadata.name
-                                ns = p.metadata.namespace
-                                status = p.status.phase
-                                node = p.spec.node_name
-                                start = p.status.start_time
-                                age = None
-                                if start:
-                                    try:
-                                        age = int(time.time() - start.timestamp())
-                                    except Exception:
-                                        age = None
-                                key = f"{ns}/{name}"
-                                met = metrics_map.get(key)
-                                pods_out.append({'namespace': ns, 'name': name, 'node': node, 'status': status, 'restarts': sum([c.restart_count for c in (p.status.container_statuses or [])]) if p.status.container_statuses else 0, 'cpu': met.get('cpu') if met else None, 'mem': met.get('mem') if met else None, 'age_seconds': age})
-                            except Exception:
-                                continue
-                    except Exception:
-                        pods_out = []
-                else:
-                    # fallback to kubectl get pods
-                    try:
-                        p = subprocess.run(['kubectl', 'get', 'pods', '--all-namespaces', '-o', 'json'], capture_output=True, text=True, timeout=5)
-                        if p.returncode == 0 and p.stdout:
-                            j = json.loads(p.stdout)
-                            for it in j.get('items', []):
-                                md = it.get('metadata', {})
-                                st = it.get('status', {})
-                                ns = md.get('namespace')
-                                name = md.get('name')
-                                node = st.get('nodeName')
-                                phase = st.get('phase')
-                                start = st.get('startTime')
-                                age = None
-                                try:
-                                    if start:
-                                        # parse ISO time
-                                        from datetime import datetime
-                                        dt = datetime.fromisoformat(start.replace('Z','+00:00'))
-                                        age = int(time.time() - dt.timestamp())
-                                except Exception:
-                                    age = None
-                                key = f"{ns}/{name}"
-                                met = metrics_map.get(key)
-                                pods_out.append({'namespace': ns, 'name': name, 'node': node, 'status': phase, 'cpu': met.get('cpu') if met else None, 'mem': met.get('mem') if met else None, 'age_seconds': age})
-                    except Exception:
-                        pods_out = []
-                return pods_out
-            except Exception as e:
-                return {'error': str(e)}
     @app.route('/monitor/service/restart', methods=['POST'])
     def monitor_service_restart():
-        data = request.get_json(force=True) or {}
+        data = request.get_json(force=True, silent=True)
+        if not isinstance(data, dict):
+            return jsonify({'error': 'expected a JSON object'}), 400
         svc = data.get('service')
-        if not svc:
+        if not isinstance(svc, str) or not svc:
             return jsonify({'error': 'service required'}), 400
+        if svc not in monitor_services:
+            return jsonify({'error': 'unknown service'}), 400
         repo_root = Path(app.root_path).parents[0]
         logdir = repo_root / 'logs'
         pidfile = logdir / f'service_{svc}.pid'
@@ -1464,27 +1306,23 @@ def create_app(model_dir: str):
     def monitor_service_restart_all():
         repo_root = Path(app.root_path).parents[0]
         logdir = repo_root / 'logs'
-        svc_defs = [
-            {'name': 'StaticWeb', 'cmd': 'py -3 -m http.server 8000 --directory web'},
-            {'name': 'AIServer', 'cmd': 'py -3 python_api\\ai_server.py --host 127.0.0.1 --port 8081'}
-        ]
         restarted = []
         errors = []
-        for s in svc_defs:
+        for service in monitor_services:
             try:
-                pidfile = logdir / f'service_{s["name"]}.pid'
+                pidfile = logdir / f'service_{service}.pid'
                 if pidfile.exists():
                     pid = int(pidfile.read_text().strip())
                     if platform.system().lower().startswith('windows'):
                         subprocess.run(['taskkill', '/F', '/PID', str(pid)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
                     else:
                         os.kill(pid, signal.SIGTERM)
-                    restarted.append(s['name'])
+                    restarted.append(service)
                 else:
                     # nothing to kill, still mark to let monitor start them if down
-                    restarted.append(s['name'])
+                    restarted.append(service)
             except Exception as e:
-                errors.append({'service': s['name'], 'error': str(e)})
+                errors.append({'service': service, 'error': str(e)})
         return jsonify({'ok': True, 'restarted': restarted, 'errors': errors}), 200
 
     return app
