@@ -37,12 +37,14 @@ jobs:
 
       # Opcional: publica la imagen en GitHub Container Registry
       - name: Log in to GitHub Container Registry
+        if: github.event_name == 'push'
         uses: docker/login-action@v3
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
       - name: Push image (forzar minúsculas)
+        if: github.event_name == 'push'
         run: |
           REPO_LC="ghcr.io/${{ github.repository }}"
           REPO_LC=$(echo "$REPO_LC" | tr '[:upper:]' '[:lower:]')
