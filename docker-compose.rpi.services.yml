@@ -43,6 +43,8 @@ services:
       dockerfile: Dockerfile
     image: dbteamv2/api:latest
     container_name: dbteam_api
+    environment:
+      MONITOR_API_KEY: ${MONITOR_API_KEY:-}
     restart: unless-stopped
     ports:
       - "5000:5000"
