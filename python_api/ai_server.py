@@ -19,6 +19,7 @@ try:
 except Exception:
     CORS = None
 import functools
+import hmac
 import time
 from collections import defaultdict
 import subprocess
@@ -1069,6 +1070,17 @@ def create_app(model_dir: str):
 
     # --- Monitor control endpoints ---
     # The monitor script created in tools/keep_services_*.ps1|sh writes logs to ../logs/service_monitor.log
+
+    monitor_api_key = os.environ.get('MONITOR_API_KEY', '').strip().encode()
+
+    @app.before_request
+    def authorize_monitor():
+        if not request.path.startswith('/monitor/') or request.method == 'OPTIONS':
+            return None
+        scheme, _, token = request.headers.get('Authorization', '').partition(' ')
+        if not monitor_api_key or scheme.lower() != 'bearer' or not hmac.compare_digest(token.encode(), monitor_api_key):
+            return jsonify({'error': 'monitor authorization required'}), 401, {'WWW-Authenticate': 'Bearer'}
+        return None
 
     monitor_proc = {"p": None}
     # Match the services defined in the Windows monitor script.

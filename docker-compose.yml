@@ -31,6 +31,7 @@ services:
     restart: always
     environment:
       - PYTHONUNBUFFERED=1
+      - MONITOR_API_KEY=${MONITOR_API_KEY:-}
 
 
   stream_server:
