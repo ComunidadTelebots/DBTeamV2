@@ -13,13 +13,14 @@ or `./models/gpt2` by default. That folder is added to .gitignore to avoid commi
 import os
 import argparse
 from pathlib import Path
-from flask import Flask, request, jsonify
+from flask import Flask, request, jsonify, render_template
 try:
     from flask_cors import CORS
 except Exception:
     CORS = None
 import functools
 import hmac
+import secrets
 import time
 from collections import defaultdict
 import subprocess
@@ -1203,6 +1204,19 @@ def create_app(model_dir: str):
         except Exception:
             pass
         return True
+
+    @app.route('/monitor-ui', methods=['GET'])
+    def monitor_ui():
+        nonce = secrets.token_urlsafe(16)
+        policy = (
+            "default-src 'none'; "
+            f"script-src 'nonce-{nonce}'; connect-src 'self'; "
+            "base-uri 'none'; frame-ancestors 'none'; form-action 'none'"
+        )
+        return render_template('service_monitor.html', nonce=nonce), 200, {
+            'Content-Security-Policy': policy,
+            'Cache-Control': 'no-store',
+        }
 
     @app.route('/monitor/status', methods=['GET'])
     def monitor_status():

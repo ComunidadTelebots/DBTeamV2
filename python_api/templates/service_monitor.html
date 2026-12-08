@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Monitor de DBTeamV2</title>
+</head>
+<body>
+  <main>
+    <h1>Monitor de DBTeamV2</h1>
+    <form id="login">
+      <label for="key">Clave de administración del monitor</label>
+      <input id="key" type="password" autocomplete="off" required>
+      <button id="connect" type="submit">Conectar</button>
+    </form>
+    <p id="status" role="status"></p>
+    <fieldset id="controls" disabled>
+      <legend>Operaciones del monitor</legend>
+      <button type="button" id="refresh">Actualizar</button>
+      <button type="button" data-action="monitor/start">Iniciar monitor</button>
+      <button type="button" data-action="monitor/stop">Detener monitor</button>
+      <button type="button" id="disconnect">Cerrar acceso</button>
+      <ul id="services" aria-label="Servicios supervisados"></ul>
+      <h2>Últimas líneas del registro</h2>
+      <pre id="logs"></pre>
+    </fieldset>
+  </main>
+  <script nonce="{{ nonce }}">
+    const form = document.getElementById('login');
+    const input = document.getElementById('key');
+    const connect = document.getElementById('connect');
+    const controls = document.getElementById('controls');
+    const status = document.getElementById('status');
+    const services = document.getElementById('services');
+    const logs = document.getElementById('logs');
+    let key = '';
+
+    function closeAccess() {
+      key = '';
+      controls.disabled = true;
+      services.replaceChildren();
+      logs.textContent = '';
+    }
+
+    async function monitorRequest(path, { method = 'GET', body } = {}) {
+      const headers = { Authorization: 'Bearer ' + key };
+      if (body !== undefined) headers['Content-Type'] = 'application/json';
+      const response = await fetch(path, {
+        method, headers, body: JSON.stringify(body), cache: 'no-store', redirect: 'error',
+      });
+      if (response.status === 401) throw new Error('Clave incorrecta o monitor sin configurar.');
+      if (!response.ok) throw new Error('El monitor devolvió HTTP ' + response.status + '.');
+      return response.json();
+    }
+
+    async function refresh() {
+      const [monitor, detail] = await Promise.all([
+        monitorRequest('monitor/status'),
+        monitorRequest('monitor/service/status'),
+      ]);
+      status.textContent = monitor.running ? 'Monitor activo' : 'Monitor detenido';
+      logs.textContent = monitor.log_tail || 'Sin registros.';
+      const rows = detail.services.map(service => {
+        const row = document.createElement('li');
+        row.textContent = service.name + (service.running ? ' · activo ' : ' · detenido ');
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.textContent = 'Reiniciar ' + service.name;
+        button.dataset.action = 'monitor/service/restart';
+        button.dataset.service = service.name;
+        row.append(button);
+        return row;
+      });
+      services.replaceChildren(...rows);
+    }
+
+    async function run(action) {
+      connect.disabled = true;
+      controls.disabled = true;
+      try {
+        await action();
+        await refresh();
+      } catch (error) {
+        closeAccess();
+        status.textContent = error.message || 'El monitor no está disponible.';
+      } finally {
+        connect.disabled = false;
+        controls.disabled = !key;
+      }
+    }
+
+    form.addEventListener('submit', event => {
+      event.preventDefault();
+      closeAccess();
+      key = input.value.trim();
+      input.value = '';
+      if (key) void run(() => {});
+    });
+    controls.addEventListener('click', event => {
+      const button = event.target.closest('button');
+      if (!button || !key || controls.disabled) return;
+      if (button.id === 'disconnect') {
+        closeAccess();
+        status.textContent = 'Acceso cerrado.';
+      } else if (button.id === 'refresh') {
+        void run(() => {});
+      } else if (button.dataset.action) {
+        const service = button.dataset.service;
+        const body = service ? { service } : undefined;
+        void run(() => monitorRequest(button.dataset.action, { method: 'POST', body }));
+      }
+    });
+  </script>
+</body>
+</html>
