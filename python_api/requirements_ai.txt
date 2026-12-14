@@ -4,6 +4,7 @@ torch
 sentencepiece
 
 flask-cors
+requests
 sentence-transformers
 # Optional: install `faiss-cpu` for large indexes.
 # faiss-cpu  # Linux/macOS preferred; Windows support varies
