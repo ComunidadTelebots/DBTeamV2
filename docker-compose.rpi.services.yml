@@ -45,6 +45,7 @@ services:
     container_name: dbteam_api
     environment:
       MONITOR_API_KEY: ${MONITOR_API_KEY:-}
+      API_KEYS: ${API_KEYS:-}
     restart: unless-stopped
     ports:
       - "5000:5000"

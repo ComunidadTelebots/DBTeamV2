@@ -32,6 +32,7 @@ services:
     environment:
       - PYTHONUNBUFFERED=1
       - MONITOR_API_KEY=${MONITOR_API_KEY:-}
+      - API_KEYS=${API_KEYS:-}
 
 
   stream_server:

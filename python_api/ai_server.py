@@ -500,6 +500,8 @@ def create_app(model_dir: str):
     @app.route('/models/install', methods=['POST'])
     @require_api_key
     def models_install():
+        if not API_KEYS:
+            return jsonify({"error": "unauthorized"}), 401
         data = request.get_json(force=True) or {}
         model = data.get('model')
         if not model:
