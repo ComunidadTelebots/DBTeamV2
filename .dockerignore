@@ -23,4 +23,13 @@ models/gpt2
 *.pkl
 *.cache
 *.tmp
-secrets
+**/secrets
+**/.env
+**/.env.*
+!**/.env.example
+!**/.env.sample
+**/LOCAL_SECRETS.md
+**/*.session
+**/*.session-journal
+**/*.key
+**/*.pem
