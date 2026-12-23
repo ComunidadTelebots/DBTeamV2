@@ -47,7 +47,9 @@ services:
 
 
   local_dns:
-    image: andyshinn/dnsmasq:2.76
+    build:
+      context: ./deploy
+      dockerfile: Dockerfile.dnsmasq
     container_name: local_dns
     ports:
       - "53:53/udp"
