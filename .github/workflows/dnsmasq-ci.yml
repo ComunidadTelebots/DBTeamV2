@@ -1,0 +1,53 @@
+name: DNS service smoke test
+
+on:
+  pull_request:
+    branches: [alfa]
+    paths:
+      - .github/workflows/dnsmasq-ci.yml
+      - deploy/Dockerfile.dnsmasq
+      - deploy/dnsmasq.conf
+      - docker-compose.yml
+
+permissions:
+  contents: read
+
+jobs:
+  dnsmasq:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+
+      - name: Build DNS image
+        run: docker compose build local_dns
+
+      - name: Test configuration and local DNS response
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          image=$(docker compose config --images local_dns)
+          docker run --rm --network none \
+            --mount "type=bind,source=$PWD/deploy/dnsmasq.conf,target=/etc/dnsmasq.conf,readonly" \
+            "$image" --test
+          container=$(docker run --detach --network none \
+            --mount "type=bind,source=$PWD/deploy/dnsmasq.conf,target=/etc/dnsmasq.conf,readonly" \
+            "$image" --listen-address=127.0.0.1 --log-facility=-)
+          trap 'docker rm --force "$container" >/dev/null' EXIT
+
+          for attempt in {1..6}; do
+            result=$(timeout 3s docker exec "$container" nslookup -type=A test.torrents.local 127.0.0.1 2>&1) || true
+            if printf '%s\n' "$result" | awk '
+              /^Name:[[:space:]]+test\.torrents\.local\.?[[:space:]]*$/ { answer = 1 }
+              answer && /^Address( [0-9]+)?:[[:space:]]+127\.0\.0\.1[[:space:]]*$/ { found = 1 }
+              END { exit !found }
+            '; then
+              printf '%s\n' "$result"
+              exit 0
+            fi
+            sleep 1
+          done
+
+          printf '%s\n' "$result"
+          docker logs "$container"
+          exit 1

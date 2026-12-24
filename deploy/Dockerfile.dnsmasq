@@ -1,0 +1,6 @@
+FROM alpine:3.24
+
+RUN apk add --no-cache 'dnsmasq-dnssec>=2.92_p2-r0'
+
+EXPOSE 53/tcp 53/udp
+ENTRYPOINT ["/usr/sbin/dnsmasq", "-k"]
