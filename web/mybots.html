@@ -303,7 +303,12 @@
             for (const s of servers){
               const el = document.createElement('div');
               el.style.padding='8px'; el.style.border='1px solid #2b2b2b'; el.style.marginBottom='8px'; el.style.borderRadius='8px';
-              el.innerHTML = `<div style="display:flex;justify-content:space-between;align-items:center"><div><b>${s.name||'mtproto'}</b><div style="font-size:0.9rem;color:var(--muted)">${s.host||''}:${s.port||''} ${s.stats_url?('(stats)'):''}</div></div><div style="display:flex;gap:6px"><button data-id="${s.id}" class="viewBtn">Ver</button><button data-id="${s.id}" class="editBtn">Editar</button><button data-id="${s.id}" class="delBtn ghost">Eliminar</button></div></div>`;
+              el.innerHTML = `<div style="display:flex;justify-content:space-between;align-items:center"><div><b class="mtproxyServerName"></b><div class="mtproxyServerAddress" style="font-size:0.9rem;color:var(--muted)"></div></div><div style="display:flex;gap:6px"><button class="viewBtn">Ver</button><button class="editBtn">Editar</button><button class="delBtn ghost">Eliminar</button></div></div>`;
+              el.querySelector('.mtproxyServerName').textContent = s.name || 'mtproto';
+              el.querySelector('.mtproxyServerAddress').textContent = `${s.host || ''}:${s.port || ''} ${s.stats_url ? '(stats)' : ''}`;
+              el.querySelectorAll('button').forEach(button => {
+                button.dataset.id = s.id;
+              });
               listEl.appendChild(el);
             }
             listEl.querySelectorAll('.viewBtn').forEach(b=>b.addEventListener('click', async e=>{
