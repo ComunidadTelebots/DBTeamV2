@@ -14,12 +14,20 @@
 <body>
   <h1>MTProxy - Estadísticas</h1>
   <p>Esta página consulta <code>/mtproxy/stats</code> en el servidor actual.</p>
+  <form id="mtproxyStatsAuth"><label>Clave de MTProxy <input type="password" autocomplete="off" required></label> <button type="submit">Conectar</button></form>
   <div id="info">Cargando...</div>
   <pre id="json">{}</pre>
+  <script src="/mtproxy-api.js"></script>
   <script>
     async function update(){
+      if (!mtproxyApi.hasKey()) {
+        document.getElementById('info').textContent = 'Introduce la clave de MTProxy.';
+        document.getElementById('json').textContent = '';
+        return;
+      }
       try{
-        const r = await fetch('/mtproxy/stats');
+        const r = await mtproxyApi.request('/mtproxy/stats');
+        if (r.status === 401) return update();
         if(!r.ok) throw new Error('HTTP '+r.status);
         const j = await r.json();
         document.getElementById('json').textContent = JSON.stringify(j, null, 2);
@@ -29,6 +37,7 @@
         document.getElementById('info').innerHTML = '<span class="status-fail">No disponible</span>';
       }
     }
+    mtproxyApi.connect(document.getElementById('mtproxyStatsAuth'), update);
     update();
     setInterval(update, 5000);
   </script>

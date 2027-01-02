@@ -200,6 +200,7 @@
         <div style="display:flex;gap:12px;align-items:flex-start">
           <div style="flex:1;min-width:320px">
             <h3>Servidores MTProto</h3>
+            <form id="mtproxyOwnerAuth"><label>Clave de MTProxy <input type="password" autocomplete="off" required></label> <button type="submit">Conectar</button></form>
             <div id="mtproxyOwnerList">Cargando...</div>
             <button id="addMtproxyOwnerBtn" class="btn" style="margin-top:8px">Añadir servidor</button>
           </div>
@@ -267,6 +268,7 @@
     cargarAnunciosPublicados();
     </script>
 
+    <script src="/mtproxy-api.js"></script>
     <script>
       document.getElementById('toggleMtproxyOwnerBtn').addEventListener('click', function(){
         const p = document.getElementById('mtproxyOwnerPanel');
@@ -288,9 +290,15 @@
           return id;
         }
         async function load(){
-          listEl.innerHTML = 'Cargando...';
+          if (!mtproxyApi.hasKey()) {
+            listEl.textContent = 'Introduce la clave de MTProxy.';
+            return;
+          }
+          listEl.textContent = 'Cargando...';
           try{
-            const res = await fetch('/mtproxy/servers?owner_id='+encodeURIComponent(ownerId()));
+            const res = await mtproxyApi.request('/mtproxy/servers?owner_id='+encodeURIComponent(ownerId()));
+            if (res.status === 401) return load();
+            if (!res.ok) throw new Error('HTTP '+res.status);
             const j = await res.json();
             const servers = j.servers || [];
             if (!servers.length) listEl.innerHTML = '<div style="color:var(--muted)">No hay servidores registrados.</div>';
@@ -314,12 +322,13 @@
               listEl.querySelectorAll('.delBtn').forEach(b=>b.addEventListener('click', async e=>{
                 const id = e.currentTarget.dataset.id;
                 if (!confirm('Eliminar servidor?')) return;
-                await fetch('/mtproxy/servers/'+encodeURIComponent(id), { method: 'DELETE' });
+                await mtproxyApi.request('/mtproxy/servers/'+encodeURIComponent(id), { method: 'DELETE' });
                 load();
               }));
               listEl.querySelectorAll('.editBtn').forEach(b=>b.addEventListener('click', async e=>{
                 const id = e.currentTarget.dataset.id;
-                const res = await fetch('/mtproxy/servers?owner_id='+encodeURIComponent(ownerId()));
+                const res = await mtproxyApi.request('/mtproxy/servers?owner_id='+encodeURIComponent(ownerId()));
+                if (!res.ok) return load();
                 const j = await res.json();
                 const s = (j.servers||[]).find(x=>x.id===id);
                 if (!s) return alert('No encontrado');
@@ -327,20 +336,22 @@
                 const host = prompt('Host', s.host||'');
                 const port = prompt('Port', s.port||'443');
                 const stats = prompt('Stats URL (opcional)', s.stats_url||'');
-                await fetch('/mtproxy/servers/'+encodeURIComponent(id), { method:'PUT', headers:{'Content-Type':'application/json'}, body: JSON.stringify({name,host,port:parseInt(port||0)||0,stats_url:stats,owner_id:ownerId()}) });
+                await mtproxyApi.request('/mtproxy/servers/'+encodeURIComponent(id), { method:'PUT', headers:{'Content-Type':'application/json'}, body: JSON.stringify({name,host,port:parseInt(port||0)||0,stats_url:stats,owner_id:ownerId()}) });
                 load();
               }));
             }
           }catch(e){ listEl.innerHTML = '<div style="color:#f44">Error cargando.</div>'; }
         }
         document.getElementById('addMtproxyOwnerBtn').addEventListener('click', async function(){
+          if (!mtproxyApi.hasKey()) return load();
           const name = prompt('Nombre del servidor','mtproto'); if (name===null) return;
           const host = prompt('Host','127.0.0.1'); if (host===null) return;
           const port = prompt('Port','443'); if (port===null) return;
           const stats = prompt('Stats URL (opcional)','');
-          await fetch('/mtproxy/servers',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name,host,port:parseInt(port)||0,stats_url:stats,owner_id:ownerId()})});
+          await mtproxyApi.request('/mtproxy/servers',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name,host,port:parseInt(port)||0,stats_url:stats,owner_id:ownerId()})});
           load();
         });
+        mtproxyApi.connect(document.getElementById('mtproxyOwnerAuth'), load);
         load();
       })();
     </script>

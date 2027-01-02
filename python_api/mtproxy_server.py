@@ -9,12 +9,15 @@ Behavior:
  - If env `MTPROXY_STATS_URL` is set, performs an HTTP GET against it and returns the result.
  - Otherwise, performs a TCP probe to `MTPROXY_HOST`:`MTPROXY_PORT` (defaults: 127.0.0.1:443).
 
-This is intentionally non-destructive and only probes connectivity/HTTP endpoints.
+Set MTPROXY_API_KEY to a dedicated operator key before enabling the service.
+The catalogue and statistics require Authorization: Bearer <key>. This is a
+service-wide operator credential. Expose the service through HTTPS if needed.
 """
 from __future__ import annotations
 import os
 import json
 from flask import Flask, jsonify, request
+from hmac import compare_digest
 from uuid import uuid4
 import threading
 from pathlib import Path
@@ -51,6 +54,27 @@ except Exception:
     from mtproxy_client import gather_mtproxy_stats
 
 app = Flask(__name__)
+app.config['MTPROXY_API_KEY'] = os.getenv('MTPROXY_API_KEY', '').strip()
+
+
+@app.before_request
+def require_operator_key():
+    if request.endpoint in (None, 'health'):
+        return None
+
+    expected = app.config['MTPROXY_API_KEY']
+    if not expected:
+        return jsonify({'status': 'error', 'error': 'MTProxy API key not configured'}), 503
+
+    scheme, _, supplied = request.headers.get('Authorization', '').partition(' ')
+    if scheme.lower() == 'bearer' and compare_digest(supplied.encode(), expected.encode()):
+        return None
+
+    return (
+        jsonify({'status': 'error', 'error': 'MTProxy operator authorization required'}),
+        401,
+        {'WWW-Authenticate': 'Bearer realm="MTProxy"'},
+    )
 
 
 @app.route('/mtproxy/health', methods=['GET'])
